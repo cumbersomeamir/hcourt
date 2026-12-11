@@ -50,6 +50,7 @@ type OrdersCaptchaChallenge = {
   mimeType: string;
   expiresAt: string;
   prompt: string;
+  suggestedCode?: string;
 };
 
 function wait(ms: number) {
@@ -190,7 +191,7 @@ export default function OrdersPage() {
 
     if (data.code === 'captcha_required' && data.captchaChallenge) {
       setCaptchaChallenge(data.captchaChallenge);
-      setCaptchaCode('');
+      setCaptchaCode((data.captchaChallenge.suggestedCode || '').replace(/[^0-9]/g, '').slice(0, 8));
       setResult(null);
       setError(data.error || 'Enter the captcha shown to continue.');
       return;

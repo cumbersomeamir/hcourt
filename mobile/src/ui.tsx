@@ -374,6 +374,7 @@ export type Challenge = {
   mimeType: string;
   imageBase64: string;
   prompt: string;
+  suggestedCode?: string;
 };
 export function Captcha({
   challenge,

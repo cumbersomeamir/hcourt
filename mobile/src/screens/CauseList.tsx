@@ -78,7 +78,7 @@ export default function CauseListScreen() {
       }>(`/api/cause-list/${tile}/${searchType}-search`, body);
       setResult(response.result || null);
       setChallenge(response.captchaChallenge || null);
-      setCode('');
+      setCode(response.captchaChallenge?.suggestedCode || '');
     });
   const document = (url: string, preview: boolean) =>
     action.run(async () => {

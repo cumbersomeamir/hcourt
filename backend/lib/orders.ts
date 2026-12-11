@@ -10,19 +10,15 @@ import { buildCaseSections, type CaseDetailSection } from './caseDetails';
 import ExcelJS from 'exceljs';
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
-  mkdtempSync,
   readdirSync,
   realpathSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import sharp from 'sharp';
 import { getDb } from './mongodb';
 import { getMediaFromR2, uploadMediaToR2 } from './r2';
 import { recognizeImageText } from './ideaverseOcr';
@@ -44,6 +40,8 @@ export type OrdersCaptchaChallenge = {
   mimeType: string;
   expiresAt: string;
   prompt: string;
+  /** Ideaverse OCR reading of this image, used to prefill the captcha input. */
+  suggestedCode?: string;
 };
 
 export type OrderJudgmentDocumentStatus = 'cached' | 'fetching' | 'not_cached';
@@ -398,7 +396,8 @@ async function cacheOrderJudgment(
 }
 
 function toCaptchaChallenge(
-  doc: Pick<OrdersCaptchaChallengeDoc, 'challengeId' | 'city' | 'imageBase64' | 'mimeType' | 'expiresAt'>
+  doc: Pick<OrdersCaptchaChallengeDoc, 'challengeId' | 'city' | 'imageBase64' | 'mimeType' | 'expiresAt'>,
+  suggestedCode?: string
 ): OrdersCaptchaChallenge {
   return {
     challengeId: doc.challengeId,
@@ -407,6 +406,7 @@ function toCaptchaChallenge(
     mimeType: doc.mimeType,
     expiresAt: new Date(doc.expiresAt).toISOString(),
     prompt: 'Enter the captcha shown below to continue the Allahabad case search.',
+    ...(suggestedCode ? { suggestedCode } : {}),
   };
 }
 
@@ -706,31 +706,6 @@ function decodeCaptchaToken(token: string): string {
   throw new Error('Failed to decode eLegalix captcha token');
 }
 
-function runTesseractDigits(imagePath: string, psm: number): string {
-  try {
-    const out = execFileSync(
-      'tesseract',
-      [
-        imagePath,
-        'stdout',
-        '--psm',
-        String(psm),
-        '-c',
-        'tessedit_char_whitelist=0123456789',
-      ],
-      {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }
-    );
-    return out.replace(/\D/g, '').trim();
-  } catch (error) {
-    const e = error as { stdout?: Buffer | string };
-    const out = String(e.stdout || '');
-    return out.replace(/\D/g, '').trim();
-  }
-}
-
 function extractFourDigitWindows(value: string): string[] {
   const digits = sanitizeCaptchaCode(value);
   if (!digits) return [];
@@ -764,197 +739,21 @@ function addScoredCaptchaCandidate(
   }
 }
 
-async function buildAllahabadColorMaskVariant(
-  image: Buffer,
-  options: {
-    name: string;
-    minBlue: number;
-    minGreen: number;
-    blueDelta: number;
-    greenDelta: number;
-    minSaturation: number;
-  }
-): Promise<{ name: string; buffer: Buffer }> {
-  const scaled = await sharp(image)
-    .resize({ width: 1000, height: 400, kernel: sharp.kernel.nearest })
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-
-  const { data, info } = scaled;
-  const out = Buffer.alloc(info.width * info.height);
-
-  for (let i = 0, o = 0; i < data.length; i += info.channels, o += 1) {
-    const r = data[i];
-    const g = data[i + 1];
-    const b = data[i + 2];
-    const a = info.channels > 3 ? data[i + 3] : 255;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const saturation = max - min;
-
-    const isDigit =
-      a > 0 &&
-      b >= options.minBlue &&
-      g >= options.minGreen &&
-      b - r >= options.blueDelta &&
-      g - r >= options.greenDelta &&
-      saturation >= options.minSaturation;
-
-    out[o] = isDigit ? 0 : 255;
-  }
-
-  const buffer = await sharp(out, {
-    raw: {
-      width: info.width,
-      height: info.height,
-      channels: 1,
-    },
-  })
-    .median(1)
-    .png()
-    .toBuffer();
-
-  return {
-    name: options.name,
-    buffer,
-  };
-}
-
 async function getAllahabadCaptchaCandidates(image: Buffer): Promise<string[]> {
   const ocrCandidates = await recognizeImageText(image);
-  const ocrScored = new Map<string, number>();
+  const scored = new Map<string, number>();
   for (const candidate of ocrCandidates) {
-    addScoredCaptchaCandidate(ocrScored, candidate, 10);
+    addScoredCaptchaCandidate(scored, candidate, 10);
   }
-  if (ocrScored.size > 0) {
-    return Array.from(ocrScored.entries())
-      .sort((a, b) => {
-        const aLen4 = /^\d{4}$/.test(a[0]) ? 1 : 0;
-        const bLen4 = /^\d{4}$/.test(b[0]) ? 1 : 0;
-        if (aLen4 !== bLen4) return bLen4 - aLen4;
-        if (a[1] !== b[1]) return b[1] - a[1];
-        return b[0].length - a[0].length;
-      })
-      .map(([candidate]) => candidate);
-  }
-
-  const tmpRoot = realpathSync(os.tmpdir());
-  const workDir = mkdtempSync(path.join(tmpRoot, 'hcourt-allahabad-cap-'));
-  try {
-    const colorMaskVariants = await Promise.all([
-      buildAllahabadColorMaskVariant(image, {
-        name: 'color-mask-1',
-        minBlue: 80,
-        minGreen: 70,
-        blueDelta: 20,
-        greenDelta: 8,
-        minSaturation: 25,
-      }),
-      buildAllahabadColorMaskVariant(image, {
-        name: 'color-mask-2',
-        minBlue: 90,
-        minGreen: 80,
-        blueDelta: 28,
-        greenDelta: 12,
-        minSaturation: 35,
-      }),
-      buildAllahabadColorMaskVariant(image, {
-        name: 'color-mask-3',
-        minBlue: 70,
-        minGreen: 60,
-        blueDelta: 14,
-        greenDelta: 6,
-        minSaturation: 18,
-      }),
-    ]);
-
-    const variants: Array<{ name: string; buffer: Buffer }> = [
-      { name: 'orig', buffer: image },
-      {
-        name: 'gray-140',
-        buffer: await sharp(image).grayscale().normalize().threshold(140).toBuffer(),
-      },
-      {
-        name: 'gray-160',
-        buffer: await sharp(image).grayscale().normalize().threshold(160).toBuffer(),
-      },
-      {
-        name: 'gray-180',
-        buffer: await sharp(image).grayscale().normalize().threshold(180).toBuffer(),
-      },
-      {
-        name: 'resize3-160',
-        buffer: await sharp(image)
-          .resize({ width: 750, height: 300, kernel: sharp.kernel.nearest })
-          .grayscale()
-          .normalize()
-          .threshold(160)
-          .toBuffer(),
-      },
-      {
-        name: 'resize3-170',
-        buffer: await sharp(image)
-          .resize({ width: 750, height: 300, kernel: sharp.kernel.nearest })
-          .grayscale()
-          .normalize()
-          .threshold(170)
-          .toBuffer(),
-      },
-      {
-        name: 'resize4-165',
-        buffer: await sharp(image)
-          .resize({ width: 1000, height: 400, kernel: sharp.kernel.nearest })
-          .grayscale()
-          .normalize()
-          .sharpen()
-          .threshold(165)
-          .toBuffer(),
-      },
-      {
-        name: 'negate-160',
-        buffer: await sharp(image)
-          .resize({ width: 1000, height: 400, kernel: sharp.kernel.nearest })
-          .grayscale()
-          .normalize()
-          .negate()
-          .threshold(160)
-          .negate()
-          .toBuffer(),
-      },
-      ...colorMaskVariants,
-    ];
-
-    const scored = new Map<string, number>();
-    for (const variant of variants) {
-      const file = path.join(workDir, `${variant.name}.png`);
-      writeFileSync(file, variant.buffer);
-      for (const psm of [8, 7, 13, 6]) {
-        const candidate = runTesseractDigits(file, psm);
-        if (!candidate) continue;
-        const weight = variant.name.startsWith('color-mask')
-          ? 5
-          : variant.name.startsWith('resize4')
-            ? 4
-            : variant.name.startsWith('resize3')
-              ? 3
-              : 2;
-        addScoredCaptchaCandidate(scored, candidate, weight);
-      }
-    }
-
-    return Array.from(scored.entries())
-      .sort((a, b) => {
-        const aLen4 = /^\d{4}$/.test(a[0]) ? 1 : 0;
-        const bLen4 = /^\d{4}$/.test(b[0]) ? 1 : 0;
-        if (aLen4 !== bLen4) return bLen4 - aLen4;
-        if (a[1] !== b[1]) return b[1] - a[1];
-        return b[0].length - a[0].length;
-      })
-      .map(([candidate]) => candidate);
-  } finally {
-    rmSync(workDir, { recursive: true, force: true });
-  }
+  return Array.from(scored.entries())
+    .sort((a, b) => {
+      const aLen4 = /^\d{4}$/.test(a[0]) ? 1 : 0;
+      const bLen4 = /^\d{4}$/.test(b[0]) ? 1 : 0;
+      if (aLen4 !== bLen4) return bLen4 - aLen4;
+      if (a[1] !== b[1]) return b[1] - a[1];
+      return b[0].length - a[0].length;
+    })
+    .map(([candidate]) => candidate);
 }
 
 function extractOrderSheetParams(detailsHtml: string) {
@@ -1370,7 +1169,8 @@ async function upsertAllahabadCaptchaChallenge(params: {
     { upsert: true }
   );
 
-  return toCaptchaChallenge(doc);
+  const [suggestedCode] = await getAllahabadCaptchaCandidates(captcha.image);
+  return toCaptchaChallenge(doc, suggestedCode);
 }
 
 export async function refreshOrdersCaptchaChallenge(

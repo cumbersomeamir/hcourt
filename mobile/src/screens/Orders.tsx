@@ -119,7 +119,7 @@ export function OrdersScreen({ params }: { params: URLSearchParams }) {
         captchaChallenge?: Challenge;
       }>('/api/orders/fetch', body);
       setChallenge(response.captchaChallenge || null);
-      setCode('');
+      setCode(response.captchaChallenge?.suggestedCode || '');
       setResult(response.result || null);
     });
   const downloadJudgment = (viewUrl: string, date: string, preview: boolean) =>

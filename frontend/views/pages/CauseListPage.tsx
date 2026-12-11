@@ -46,6 +46,7 @@ type CounselCaptchaChallenge = {
   mimeType: string;
   expiresAt: string;
   prompt: string;
+  suggestedCode?: string;
 };
 
 type MediationListLink = {
@@ -439,7 +440,7 @@ export default function CauseListPage() {
     }
     if (payload.code === 'captcha_required' && payload.captchaChallenge) {
       setCounselCaptchaChallenge(payload.captchaChallenge);
-      setCounselCaptchaCode('');
+      setCounselCaptchaCode((payload.captchaChallenge.suggestedCode || '').replace(/[^a-z0-9]/gi, '').slice(0, 8));
       setError(payload.error || 'Enter the captcha shown to continue.');
       return;
     }

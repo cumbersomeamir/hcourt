@@ -9,11 +9,6 @@ if (typeof window !== 'undefined') {
 import * as cheerio from 'cheerio';
 import ExcelJS from 'exceljs';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import sharp from 'sharp';
 import { Agent } from 'undici';
 import { uploadMediaToR2 } from './r2';
 import { recognizeImageText } from './ideaverseOcr';
@@ -107,6 +102,8 @@ export type CauseListCounselCaptchaChallenge = {
   mimeType: string;
   expiresAt: string;
   prompt: string;
+  /** Ideaverse OCR reading of this image, used to prefill the captcha input. */
+  suggestedCode?: string;
 };
 
 type CounselCaptchaSession = {
@@ -210,12 +207,14 @@ async function createCounselCaptchaChallenge(
     if (session.expiresAt <= Date.now()) counselCaptchaSessions.delete(id);
   }
 
+  const [suggestedCode] = await getCounselCaptchaCandidates(image);
   return {
     challengeId,
     imageBase64: image.toString('base64'),
     mimeType: response.headers.get('content-type') || 'image/png',
     expiresAt: new Date(expiresAt).toISOString(),
     prompt: 'Enter the captcha shown to continue the Allahabad counsel search.',
+    ...(suggestedCode ? { suggestedCode } : {}),
   };
 }
 
@@ -456,27 +455,6 @@ async function downloadAllahabadCourtPdfSource(pdfUrl: string): Promise<CauseLis
   };
 }
 
-function runTesseractAlphaNum(imagePath: string, psm: number): string {
-  try {
-    const out = execFileSync(
-      'tesseract',
-      [
-        imagePath,
-        'stdout',
-        '--psm',
-        String(psm),
-        '-c',
-        'tessedit_char_whitelist=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
-      ],
-      { encoding: 'utf8' }
-    );
-    return out.trim();
-  } catch (error) {
-    const e = error as { stdout?: Buffer | string };
-    return String(e.stdout || '').trim();
-  }
-}
-
 function buildSixCharCandidates(raw: string): string[] {
   const clean = raw.replace(/[^a-z0-9]/gi, '').toLowerCase();
   if (clean.length < 6) return [];
@@ -491,81 +469,18 @@ function buildSixCharCandidates(raw: string): string[] {
 
 async function getCounselCaptchaCandidates(image: Buffer): Promise<string[]> {
   const ocrCandidates = await recognizeImageText(image);
-  const ocrScored = new Map<string, number>();
+  const scored = new Map<string, number>();
   for (const raw of ocrCandidates) {
     for (const candidate of buildSixCharCandidates(raw)) {
-      ocrScored.set(candidate, (ocrScored.get(candidate) || 0) + 10);
+      scored.set(candidate, (scored.get(candidate) || 0) + 1);
     }
   }
-  if (ocrScored.size > 0) {
-    return Array.from(ocrScored.entries())
-      .sort((a, b) => {
-        if (a[1] !== b[1]) return b[1] - a[1];
-        return a[0].localeCompare(b[0]);
-      })
-      .map(([candidate]) => candidate);
-  }
-
-  const tmpRoot = realpathSync(os.tmpdir());
-  const workDir = mkdtempSync(path.join(tmpRoot, 'hcourt-cause-cap-'));
-
-  try {
-    const variants: Array<{ name: string; buffer: Buffer }> = [
-      { name: 'orig', buffer: image },
-      {
-        name: 'gray',
-        buffer: await sharp(image).grayscale().normalize().toBuffer(),
-      },
-      {
-        name: 'th120',
-        buffer: await sharp(image).grayscale().normalize().threshold(120).toBuffer(),
-      },
-      {
-        name: 'th140',
-        buffer: await sharp(image).grayscale().normalize().threshold(140).toBuffer(),
-      },
-      {
-        name: 'resize3-gray',
-        buffer: await sharp(image)
-          .resize({ width: 450, height: 150, kernel: sharp.kernel.nearest })
-          .grayscale()
-          .normalize()
-          .toBuffer(),
-      },
-      {
-        name: 'resize3-th130',
-        buffer: await sharp(image)
-          .resize({ width: 450, height: 150, kernel: sharp.kernel.nearest })
-          .grayscale()
-          .normalize()
-          .threshold(130)
-          .toBuffer(),
-      },
-    ];
-
-    const scored = new Map<string, number>();
-    for (const variant of variants) {
-      const file = path.join(workDir, `${variant.name}.png`);
-      writeFileSync(file, variant.buffer);
-
-      for (const psm of [7, 8, 13]) {
-        const raw = runTesseractAlphaNum(file, psm);
-        const candidates = buildSixCharCandidates(raw);
-        for (const candidate of candidates) {
-          scored.set(candidate, (scored.get(candidate) || 0) + 1);
-        }
-      }
-    }
-
-    return Array.from(scored.entries())
-      .sort((a, b) => {
-        if (a[1] !== b[1]) return b[1] - a[1];
-        return a[0].localeCompare(b[0]);
-      })
-      .map(([candidate]) => candidate);
-  } finally {
-    rmSync(workDir, { recursive: true, force: true });
-  }
+  return Array.from(scored.entries())
+    .sort((a, b) => {
+      if (a[1] !== b[1]) return b[1] - a[1];
+      return a[0].localeCompare(b[0]);
+    })
+    .map(([candidate]) => candidate);
 }
 
 function parseJsonLoose(text: string): unknown {
