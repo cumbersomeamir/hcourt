@@ -1096,6 +1096,32 @@ function isAllahabadCaptchaMismatch(html: string): boolean {
   return /captcha\s*code\s*was\s*not\s*match/i.test(html);
 }
 
+function logAllahabadCaseInfoOutcome(params: {
+  stage: 'auto' | 'manual';
+  form: URLSearchParams;
+  captchaCode: string;
+  html: string | null;
+  elapsedMs: number;
+}) {
+  const caseRef = `${params.form.get('case_type')}/${params.form.get('case_no')}/${params.form.get('case_year')}`;
+  let outcome: string;
+  if (!params.html) {
+    outcome = 'no_response';
+  } else if (isAllahabadCaptchaMismatch(params.html)) {
+    outcome = 'captcha_mismatch';
+  } else if (extractViewParams(params.html)) {
+    outcome = 'case_found';
+  } else {
+    // Captcha was accepted but there is no case link; log the page text so the
+    // court's "not found" wording can be recognised later.
+    const text = normalizeText(cheerio.load(params.html).root().text()).slice(0, 300);
+    outcome = `no_case_link text=${JSON.stringify(text)}`;
+  }
+  console.info(
+    `[allahabad-orders] ${params.stage} case=${caseRef} code=${params.captchaCode} ${params.elapsedMs}ms -> ${outcome}`
+  );
+}
+
 async function postAllahabadCaseInfoHtml(
   source: OrdersSourceConfig,
   form: URLSearchParams,
@@ -1238,7 +1264,9 @@ async function fetchAllahabadCaseInfoHtml(
 
     for (const code of candidates.slice(0, maxCodesPerImage)) {
       form.set('captchacode', code);
+      const postStarted = Date.now();
       const html = await postAllahabadCaseInfoHtml(source, form, cookieJar);
+      logAllahabadCaseInfoOutcome({ stage: 'auto', form, captchaCode: code, html, elapsedMs: Date.now() - postStarted });
       if (!html) continue;
       if (isAllahabadCaptchaMismatch(html)) continue;
       if (!extractViewParams(html)) continue;
@@ -1698,7 +1726,9 @@ export async function submitOrdersCaptchaChallenge(params: {
   form.set('case_year', existing.caseYear);
   form.set('captchacode', captchaCode);
 
+  const postStarted = Date.now();
   const html = await postAllahabadCaseInfoHtml(source, form, cookieJar);
+  logAllahabadCaseInfoOutcome({ stage: 'manual', form, captchaCode, html, elapsedMs: Date.now() - postStarted });
   if (!html) {
     throw new Error(`Failed to fetch case info from ${source.label}`);
   }
