@@ -13,6 +13,7 @@ import io
 import json
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -66,11 +67,15 @@ class Handler(BaseHTTPRequestHandler):
         if length <= 0 or length > MAX_BODY_BYTES:
             self._send(400, {"error": "send the image bytes as the request body (max 2 MB)"})
             return
+        started = time.monotonic()
         try:
             texts = recognize(self.rfile.read(length))
         except Exception as error:  # bad image or OCR failure
+            print(f"recognize failed bytes={length} error={error!r}", flush=True)
             self._send(422, {"error": str(error)})
             return
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        print(f"recognize bytes={length} ms={elapsed_ms} texts={texts}", flush=True)
         self._send(200, {"texts": texts})
 
     def log_message(self, format: str, *args) -> None:

@@ -5,6 +5,7 @@ const OCR_TIMEOUT_MS = 8_000;
 export async function recognizeImageText(image: Buffer, mimeType = 'image/png'): Promise<string[]> {
   if (!OCR_URL) return [];
 
+  const started = Date.now();
   try {
     const response = await fetch(OCR_URL, {
       method: 'POST',
@@ -12,13 +13,19 @@ export async function recognizeImageText(image: Buffer, mimeType = 'image/png'):
       body: new Uint8Array(image),
       signal: AbortSignal.timeout(OCR_TIMEOUT_MS),
     });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      console.warn(`[captcha-ocr] ${OCR_URL} returned HTTP ${response.status} after ${Date.now() - started}ms`);
+      return [];
+    }
 
     const payload = (await response.json()) as { texts?: unknown };
-    if (!Array.isArray(payload.texts)) return [];
-    const texts = payload.texts.map((text) => String(text).trim()).filter(Boolean);
-    return [...new Set(texts)];
-  } catch {
+    const texts = Array.isArray(payload.texts)
+      ? [...new Set(payload.texts.map((text) => String(text).trim()).filter(Boolean))]
+      : [];
+    console.info(`[captcha-ocr] read ${JSON.stringify(texts)} in ${Date.now() - started}ms`);
+    return texts;
+  } catch (error) {
+    console.warn(`[captcha-ocr] ${OCR_URL} failed after ${Date.now() - started}ms: ${String(error)}`);
     return [];
   }
 }
