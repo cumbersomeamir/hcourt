@@ -11,7 +11,7 @@ import ExcelJS from 'exceljs';
 import { randomUUID } from 'node:crypto';
 import { Agent } from 'undici';
 import { uploadMediaToR2 } from './r2';
-import { recognizeImageText } from './ideaverseOcr';
+import { recognizeImageText } from './captchaOcr';
 
 const USER_AGENT = 'Mozilla/5.0';
 const BASE_URL = 'https://www.allahabadhighcourt.in/causelist';
@@ -102,7 +102,7 @@ export type CauseListCounselCaptchaChallenge = {
   mimeType: string;
   expiresAt: string;
   prompt: string;
-  /** Ideaverse OCR reading of this image, used to prefill the captcha input. */
+  /** Local captcha OCR reading of this image, used to prefill the captcha input. */
   suggestedCode?: string;
 };
 

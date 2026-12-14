@@ -21,7 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { getDb } from './mongodb';
 import { getMediaFromR2, uploadMediaToR2 } from './r2';
-import { recognizeImageText } from './ideaverseOcr';
+import { recognizeImageText } from './captchaOcr';
 
 export type CaseTypeOption = { value: string; label: string };
 export type OrdersCity = 'lucknow' | 'allahabad';
@@ -40,7 +40,7 @@ export type OrdersCaptchaChallenge = {
   mimeType: string;
   expiresAt: string;
   prompt: string;
-  /** Ideaverse OCR reading of this image, used to prefill the captcha input. */
+  /** Local captcha OCR reading of this image, used to prefill the captcha input. */
   suggestedCode?: string;
 };
 

@@ -70,6 +70,9 @@ rm -rf "$ROOT_DIR/frontend/node_modules" "$ROOT_DIR/frontend/.next"
 log 'Building frontend'
 (cd "$ROOT_DIR/frontend" && npm run build)
 
+log 'Installing captcha OCR service'
+"$ROOT_DIR/ops/captcha-ocr/setup.sh"
+
 log 'Starting PM2 processes'
 (cd "$ROOT_DIR" && pm2 startOrRestart ecosystem.config.cjs --update-env)
 
@@ -79,6 +82,9 @@ printf '%s\n' "$backend_response" | grep -q '"success":true'
 
 log 'Waiting for frontend health check'
 wait_for_http 'http://127.0.0.1:3000/' >/dev/null
+
+log 'Waiting for captcha OCR health check'
+wait_for_http 'http://127.0.0.1:8866/health' >/dev/null
 
 log 'Saving PM2 process list'
 pm2 save >/dev/null
