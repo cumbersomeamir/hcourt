@@ -1,4 +1,12 @@
 services:
+  captcha-ocr:
+    container_name: hcourt-preview-captcha-ocr
+    build:
+      context: ./captcha-ocr
+    ports:
+      - "127.0.0.1:8866:8866"
+    restart: unless-stopped
+
   backend:
     container_name: hcourt-preview-backend
     build:
@@ -6,6 +14,10 @@ services:
       dockerfile: ops/preview-backend.Dockerfile
     env_file:
       - ../.deploy/backend.env.local
+    environment:
+      CAPTCHA_OCR_URL: http://captcha-ocr:8866/recognize
+    depends_on:
+      - captcha-ocr
     ports:
       - "127.0.0.1:4100:4000"
     restart: unless-stopped
@@ -15,6 +27,10 @@ services:
     image: ops-backend
     env_file:
       - ../.deploy/backend.env.local
+    environment:
+      CAPTCHA_OCR_URL: http://captcha-ocr:8866/recognize
+    depends_on:
+      - captcha-ocr
     command: ["node", "--import", "tsx", "scripts/poll-worker.ts"]
     restart: unless-stopped
 

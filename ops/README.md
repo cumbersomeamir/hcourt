@@ -38,8 +38,8 @@ Follow the command that PM2 prints so the systemd startup hook is installed for 
 
 ## Captcha OCR service
 
-Allahabad captchas are read by a local OCR service (`ops/captcha-ocr`, PP-OCR models through RapidOCR + ONNX Runtime). It runs under PM2 as `hcourt-captcha-ocr` on `127.0.0.1:8866` and uses about 120 MB of RAM.
+Allahabad captchas are read by a local OCR service (`ops/captcha-ocr`, PP-OCRv6 models through RapidOCR + ONNX Runtime, about 120 MB of RAM). The backend calls `CAPTCHA_OCR_URL` (default `http://127.0.0.1:8866/recognize`). If the service is down, the backend waits at most 8 seconds and then shows the manual captcha box.
 
-- `install-production.sh` creates its venv with `ops/captcha-ocr/setup.sh` (needs `python3` and `python3-venv`).
+- Docker Compose: `ops/preview-compose.yml` runs it as the `captcha-ocr` service and points the backend and worker at `http://captcha-ocr:8866/recognize`. The container listens on `0.0.0.0` inside the compose network; the host port is bound to `127.0.0.1:8866` only.
+- PM2: `install-production.sh` creates its venv with `ops/captcha-ocr/setup.sh` (needs `python3` and `python3-venv`) and runs it as `hcourt-captcha-ocr`.
 - Health check: `curl http://127.0.0.1:8866/health`
-- The backend calls `CAPTCHA_OCR_URL` (default `http://127.0.0.1:8866/recognize`). If the service is down, the backend waits at most 8 seconds and then shows the manual captcha box.
