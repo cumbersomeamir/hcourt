@@ -1,5 +1,21 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { siteUrl } from '@/lib/seo';
+
+const homeQuestions = [
+  {
+    question: 'What is Courtlens?',
+    answer: 'Courtlens is an independent web app for Allahabad High Court and Lucknow Bench court activity boards, cause lists, orders, judgments, and case tracking. It is not an official court or government service.',
+  },
+  {
+    question: 'How can I find a cause list or case order?',
+    answer: 'Open Cause List to browse court lists and search for counsel. Open Orders & Judgments to fetch case orders, judgments, and PDFs. Use Track Cases to manage saved case IDs and order watchers.',
+  },
+  {
+    question: 'Where should I verify court information?',
+    answer: 'Verify hearing details, case status, and orders with the official Allahabad High Court website at https://www.allahabadhighcourt.in/ before acting. Courtlens provides convenience tools; its content is not legal advice.',
+  },
+];
 
 type HomeTile = {
   href: string;
@@ -231,6 +247,18 @@ const homeTiles: HomeTile[] = [
 export default function AppHomePage() {
   return (
     <main className="min-h-screen overflow-hidden">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        '@id': `${siteUrl}/#faq`,
+        url: `${siteUrl}/`,
+        isPartOf: { '@id': `${siteUrl}/#website` },
+        mainEntity: homeQuestions.map(({ question, answer }) => ({
+          '@type': 'Question',
+          name: question,
+          acceptedAnswer: { '@type': 'Answer', text: answer },
+        })),
+      }).replace(/</g, '\\u003c') }} />
       <div className="pointer-events-none fixed inset-0">
         <div className="absolute left-[-8%] top-[-6%] h-[420px] w-[420px] rounded-full bg-cyan-500/12 blur-[140px]" />
         <div className="absolute right-[-8%] top-[12%] h-[360px] w-[360px] rounded-full bg-amber-500/10 blur-[130px]" />
@@ -284,6 +312,16 @@ export default function AppHomePage() {
               </div>
             </Link>
           ))}
+        </section>
+        <section aria-labelledby="home-faq" className="mt-6 rounded-2xl border border-slate-700/50 bg-slate-900/70 p-5">
+          <h2 id="home-faq" className="text-lg font-semibold text-slate-50">About Courtlens</h2>
+          {homeQuestions.map(({ question, answer }) => (
+            <div key={question} className="mt-4">
+              <h3 className="text-sm font-semibold text-slate-100">{question}</h3>
+              <p className="mt-1 text-sm leading-6 text-slate-400">{answer}</p>
+            </div>
+          ))}
+          <a href="https://www.allahabadhighcourt.in/" className="mt-4 inline-block text-sm text-cyan-300 hover:underline">Official Allahabad High Court website</a>
         </section>
         <footer className="px-2 py-4 text-center text-[11px] leading-5 text-slate-500">
           <Link href="/support" className="text-cyan-300/80">Help & Support</Link>

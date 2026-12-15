@@ -44,6 +44,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify({
             '@context': 'https://schema.org',
             '@type': 'WebSite',
+            '@id': `${siteUrl}/#website`,
             name: 'Courtlens',
             url: siteUrl,
             description: 'Independent tools for Allahabad High Court and Lucknow Bench court activity, cause lists, orders, and case tracking.',
