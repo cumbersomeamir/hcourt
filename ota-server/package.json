@@ -1,0 +1,27 @@
+{
+  "name": "courtlens-ota-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --import tsx src/index.ts",
+    "migrate": "hot-updater db migrate src/hotUpdater.ts"
+  },
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "dependencies": {
+    "@hot-updater/server": "1.1.4",
+    "@hot-updater/aws": "1.1.4",
+    "@hono/node-server": "2.1.5",
+    "better-sqlite3": "^12.4.1",
+    "hono": "4.13.11",
+    "hot-updater": "1.1.4",
+    "kysely": "^0.28.8",
+    "tsx": "^4.21.0"
+  },
+  "overrides": {
+    "esbuild": "0.28.2",
+    "hono": "4.13.11",
+    "deepmerge": "4.1.1"
+  }
+}

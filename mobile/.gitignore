@@ -85,3 +85,6 @@ yarn-error.log
 !ota-public-key.pem
 # hot-updater
 .hot-updater/output
+
+# Local OTA bundle output
+/dist/
